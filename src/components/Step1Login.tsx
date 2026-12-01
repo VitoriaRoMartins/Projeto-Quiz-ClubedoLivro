@@ -10,8 +10,6 @@ interface Step1LoginProps {
   setPlayerName: (name: string) => void;
   roomCode: string;
   setRoomCode: (code: string) => void;
-  includeBots: boolean;
-  setIncludeBots: (val: boolean) => void;
   onSelectPreset: (presetKey: string) => void;
   onUploadCustomJson: (customConfig: QuizConfig) => void;
   onNext: () => void;
@@ -23,8 +21,6 @@ export const Step1Login: React.FC<Step1LoginProps> = ({
   setPlayerName,
   roomCode,
   setRoomCode,
-  includeBots,
-  setIncludeBots,
   onSelectPreset,
   onUploadCustomJson,
   onNext,
@@ -218,7 +214,7 @@ export const Step1Login: React.FC<Step1LoginProps> = ({
           </div>
 
           {/* Sala Multiplayer / Ao Vivo */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="pt-1">
             <div className="bg-black/35 border border-white/10 rounded-2xl p-3.5">
               <label
                 htmlFor="room-code"
@@ -238,34 +234,6 @@ export const Step1Login: React.FC<Step1LoginProps> = ({
                   placeholder="CLUBE2026"
                 />
               </div>
-            </div>
-
-            <div className="bg-black/35 border border-white/10 rounded-2xl p-3.5 flex items-center justify-between">
-              <div>
-                <span className="block text-xs font-semibold uppercase tracking-wider text-white/60">
-                  Competidores IA do Clube
-                </span>
-                <span className="text-xs text-white/80">
-                  {includeBots ? 'Ativados no Placar' : 'Apenas humanos na sala'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playClick();
-                  setIncludeBots(!includeBots);
-                }}
-                className={`w-12 h-7 flex items-center rounded-full p-1 transition-colors ${
-                  includeBots ? 'bg-emerald-500' : 'bg-zinc-700'
-                }`}
-                aria-label="Alternar competidores simulados"
-              >
-                <div
-                  className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform ${
-                    includeBots ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
             </div>
           </div>
 

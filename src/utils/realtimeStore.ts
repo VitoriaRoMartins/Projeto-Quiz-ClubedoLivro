@@ -17,7 +17,7 @@ export interface PlayerRecord {
 }
 
 export interface RoomControlMessage {
-  type: 'ROOM_STATE' | 'PLAYER_UPDATE' | 'RESET_ROOM';
+  type: 'ROOM_STATE' | 'PLAYER_UPDATE' | 'RESET_ROOM' | 'REQUEST_SYNC';
   roomCode: string;
   hostLockMode?: boolean;
   activeQuestionIndex?: number;
@@ -25,103 +25,18 @@ export interface RoomControlMessage {
   player?: PlayerRecord;
 }
 
-const DEFAULT_BOTS: Omit<PlayerRecord, 'previousRank' | 'currentRank'>[] = [
-  {
-    id: 'bot-atena',
-    name: 'Camila (Leitora Voraz)',
-    avatar: {
-      skinColor: '#fde2c8',
-      hairStyle: 'longo',
-      hairColor: '#e6b84c',
-      expression: 'confiante',
-      accessory: 'coroa_louros',
-      badge: 'coruja',
-      bgColor: '#f59e0b',
-    },
-    score: 0,
-    lastRoundPoints: 0,
-    correctCount: 0,
-    totalCorrectTimeSeconds: 0,
-    totalAnswered: 0,
-    isBot: true,
-  },
-  {
-    id: 'bot-hades',
-    name: 'Mateus • Clube',
-    avatar: {
-      skinColor: '#f3c6a5',
-      hairStyle: 'curto',
-      hairColor: '#271810',
-      expression: 'focado',
-      accessory: 'oculos',
-      badge: 'espada',
-      bgColor: '#8b5cf6',
-    },
-    score: 0,
-    lastRoundPoints: 0,
-    correctCount: 0,
-    totalCorrectTimeSeconds: 0,
-    totalAnswered: 0,
-    isBot: true,
-  },
-  {
-    id: 'bot-salem',
-    name: 'Beatriz M.',
-    avatar: {
-      skinColor: '#d99b66',
-      hairStyle: 'cacheado',
-      hairColor: '#5c3824',
-      expression: 'feliz',
-      accessory: 'chapeu_mago',
-      badge: 'livro',
-      bgColor: '#10b981',
-    },
-    score: 0,
-    lastRoundPoints: 0,
-    correctCount: 0,
-    totalCorrectTimeSeconds: 0,
-    totalAnswered: 0,
-    isBot: true,
-  },
-  {
-    id: 'bot-rosie',
-    name: 'Leticia S.',
-    avatar: {
-      skinColor: '#a86b3c',
-      hairStyle: 'coque',
-      hairColor: '#b84228',
-      expression: 'feliz',
-      accessory: 'fones',
-      badge: 'rosa',
-      bgColor: '#ec4899',
-    },
-    score: 0,
-    lastRoundPoints: 0,
-    correctCount: 0,
-    totalCorrectTimeSeconds: 0,
-    totalAnswered: 0,
-    isBot: true,
-  },
-  {
-    id: 'bot-ares',
-    name: 'Rafael K.',
-    avatar: {
-      skinColor: '#693f23',
-      hairStyle: 'moicano',
-      hairColor: '#271810',
-      expression: 'confiante',
-      accessory: 'nenhum',
-      badge: 'raio',
-      bgColor: '#ef4444',
-    },
-    score: 0,
-    lastRoundPoints: 0,
-    correctCount: 0,
-    totalCorrectTimeSeconds: 0,
-    totalAnswered: 0,
-    isBot: true,
-  },
-];
+interface SupabasePlayerRow {
+  room_code: string;
+  player_id: string;
+  name: string;
+  avatar: AvatarConfig;
+  score: number;
+  last_round_points: number;
+  correct_count: number;
+  total_correct_time_seconds: number;
+  total_answered: number;
+  updated_at?: string;
+}
 
 /**
  * Fórmula oficial do Prompt Mestre:
@@ -173,7 +88,7 @@ export class RealtimeQuizStore {
   private supabase: SupabaseClient | null = null;
   private supaChannel: RealtimeChannel | null = null;
   private listeners: Array<() => void> = [];
-  public includeBots: boolean = true;
+  private localPlayer: PlayerRecord | null = null;
 
   constructor(roomCode = 'CLUBE2026') {
     this.roomCode = roomCode.toUpperCase();
@@ -182,6 +97,22 @@ export class RealtimeQuizStore {
 
   private getStorageKey(): string {
     return `clube_livro_room_${this.roomCode}`;
+  }
+
+  private mapRowToPlayer(row: SupabasePlayerRow): PlayerRecord {
+    return {
+      id: row.player_id,
+      name: row.name,
+      avatar: row.avatar,
+      score: Number(row.score) || 0,
+      lastRoundPoints: Number(row.last_round_points) || 0,
+      correctCount: Number(row.correct_count) || 0,
+      totalCorrectTimeSeconds: Number(row.total_correct_time_seconds) || 0,
+      totalAnswered: Number(row.total_answered) || 0,
+      previousRank: 1,
+      currentRank: 1,
+      lastUpdated: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    };
   }
 
   private initChannels() {
@@ -195,29 +126,69 @@ export class RealtimeQuizStore {
     const supaUrl =
       import.meta.env.VITE_SUPABASE_URL || localStorage.getItem('quiz_supabase_url') || '';
     const supaKey =
-      import.meta.env.VITE_SUPABASE_ANON_KEY || localStorage.getItem('quiz_supabase_key') || '';
+      import.meta.env.VITE_SUPABASE_ANON_KEY ||
+      import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      localStorage.getItem('quiz_supabase_key') ||
+      '';
 
     if (supaUrl && supaKey) {
       try {
-        this.supabase = createClient(supaUrl, supaKey);
+        if (!this.supabase) {
+          this.supabase = createClient(supaUrl, supaKey);
+        }
+
         this.supaChannel = this.supabase.channel(`room:${this.roomCode}`, {
           config: { broadcast: { self: false } },
         });
+
         this.supaChannel
           .on('broadcast', { event: 'quiz-event' }, (payload) => {
             if (payload.payload) {
               this.handleIncomingMessage(payload.payload as RoomControlMessage);
             }
           })
-          .subscribe();
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'quiz_players',
+              filter: `room_code=eq.${this.roomCode}`,
+            },
+            (payload) => {
+              if (payload.eventType === 'DELETE') {
+                this.syncFromCloud();
+              } else if (payload.new) {
+                const mapped = this.mapRowToPlayer(payload.new as SupabasePlayerRow);
+                this.savePlayerDirectly(mapped);
+                this.notify();
+              }
+            }
+          )
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              this.syncFromCloud();
+              this.broadcast({
+                type: 'REQUEST_SYNC',
+                roomCode: this.roomCode,
+              });
+            }
+          });
       } catch (e) {
-        console.warn('Supabase Realtime opcional não inicializado:', e);
+        console.warn('Supabase Realtime não inicializado:', e);
       }
     }
   }
 
   public isSupabaseConnected(): boolean {
     return Boolean(this.supabase);
+  }
+
+  public isEnvConfigured(): boolean {
+    return Boolean(
+      import.meta.env.VITE_SUPABASE_URL &&
+        (import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
+    );
   }
 
   public setRoomCode(newCode: string) {
@@ -234,14 +205,51 @@ export class RealtimeQuizStore {
     return this.roomCode;
   }
 
+  public async syncFromCloud(): Promise<void> {
+    if (!this.supabase) return;
+    try {
+      const { data, error } = await this.supabase
+        .from('quiz_players')
+        .select('*')
+        .eq('room_code', this.roomCode);
+
+      if (error || !data) return;
+
+      const current = this.getPlayers();
+      const prevRankMap: Record<string, number> = {};
+      current.forEach((p) => {
+        prevRankMap[p.id] = p.currentRank;
+      });
+
+      const mergedMap = new Map<string, PlayerRecord>();
+      (data as SupabasePlayerRow[]).forEach((row) => {
+        const mapped = this.mapRowToPlayer(row);
+        mergedMap.set(mapped.id, mapped);
+      });
+
+      const ranked = sortAndRankPlayers(Array.from(mergedMap.values()), prevRankMap);
+      localStorage.setItem(this.getStorageKey(), JSON.stringify(ranked));
+      this.notify();
+    } catch {
+      // Fallback silencioso caso a tabela ainda não tenha sido criada (usa Broadcast)
+    }
+  }
+
   private handleIncomingMessage(msg: RoomControlMessage) {
     if (!msg || msg.roomCode !== this.roomCode) return;
     if (msg.type === 'PLAYER_UPDATE' && msg.player) {
       this.savePlayerDirectly(msg.player);
       this.notify();
     } else if (msg.type === 'RESET_ROOM') {
+      this.localPlayer = null;
       localStorage.removeItem(this.getStorageKey());
       this.notify();
+    } else if (msg.type === 'REQUEST_SYNC' && this.localPlayer) {
+      this.broadcast({
+        type: 'PLAYER_UPDATE',
+        roomCode: this.roomCode,
+        player: this.localPlayer,
+      });
     }
   }
 
@@ -280,19 +288,13 @@ export class RealtimeQuizStore {
       }
     }
 
-    if (this.includeBots && stored.filter((p) => p.isBot).length === 0) {
-      const botsWithRanks: PlayerRecord[] = DEFAULT_BOTS.map((b, i) => ({
-        ...b,
-        previousRank: i + 1,
-        currentRank: i + 1,
-      }));
-      stored = [...stored, ...botsWithRanks];
-      localStorage.setItem(this.getStorageKey(), JSON.stringify(stored));
-    } else if (!this.includeBots) {
-      stored = stored.filter((p) => !p.isBot);
+    // Garante que apenas participantes reais apareçam no placar (remove bots antigos em cache)
+    const realPlayers = stored.filter((p) => !p.isBot);
+    if (realPlayers.length !== stored.length) {
+      localStorage.setItem(this.getStorageKey(), JSON.stringify(realPlayers));
     }
 
-    return sortAndRankPlayers(stored);
+    return sortAndRankPlayers(realPlayers);
   }
 
   private savePlayerDirectly(player: PlayerRecord) {
@@ -314,6 +316,7 @@ export class RealtimeQuizStore {
   }
 
   public upsertPlayer(player: PlayerRecord) {
+    this.localPlayer = player;
     this.savePlayerDirectly(player);
     this.broadcast({
       type: 'PLAYER_UPDATE',
@@ -321,53 +324,48 @@ export class RealtimeQuizStore {
       player,
     });
     this.notify();
-  }
 
-  /**
-   * Atualiza os competidores bots na rodada atual para dar emoção estilo Kahoot
-   * caso a pessoa esteja jogando sozinha ou com poucos participantes na sala
-   */
-  public simulateBotsForRound(questionIndex: number, totalSeconds: number) {
-    if (!this.includeBots) return;
-    const current = this.getPlayers();
-    const prevRankMap: Record<string, number> = {};
-    current.forEach((p) => {
-      prevRankMap[p.id] = p.currentRank;
-    });
-
-    const updated = current.map((p) => {
-      if (!p.isBot || p.totalAnswered > questionIndex) return p;
-      // Probabilidade de acerto entre 65% e 85%
-      const seed = (p.id.charCodeAt(4) + (questionIndex + 1) * 17) % 100;
-      const isCorrect = seed < 74;
-      const botTime = Number((2.5 + ((seed * 13) % (totalSeconds - 4))).toFixed(1));
-      const pts = calculateQuestionScore(isCorrect, botTime, totalSeconds);
-
-      return {
-        ...p,
-        score: p.score + pts,
-        lastRoundPoints: pts,
-        correctCount: p.correctCount + (isCorrect ? 1 : 0),
-        totalCorrectTimeSeconds: Number(
-          (p.totalCorrectTimeSeconds + (isCorrect ? botTime : 0)).toFixed(2)
-        ),
-        totalAnswered: questionIndex + 1,
-        lastUpdated: Date.now(),
+    if (this.supabase) {
+      const row: SupabasePlayerRow = {
+        room_code: this.roomCode,
+        player_id: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        score: player.score,
+        last_round_points: player.lastRoundPoints,
+        correct_count: player.correctCount,
+        total_correct_time_seconds: player.totalCorrectTimeSeconds,
+        total_answered: player.totalAnswered,
+        updated_at: new Date().toISOString(),
       };
-    });
 
-    const ranked = sortAndRankPlayers(updated, prevRankMap);
-    localStorage.setItem(this.getStorageKey(), JSON.stringify(ranked));
-    this.notify();
+      this.supabase
+        .from('quiz_players')
+        .upsert(row, { onConflict: 'room_code,player_id' })
+        .then(() => {
+          // Persistido no banco em nuvem com sucesso
+        });
+    }
   }
 
   public resetRoom() {
+    this.localPlayer = null;
     localStorage.removeItem(this.getStorageKey());
     this.broadcast({
       type: 'RESET_ROOM',
       roomCode: this.roomCode,
     });
     this.notify();
+
+    if (this.supabase) {
+      this.supabase
+        .from('quiz_players')
+        .delete()
+        .eq('room_code', this.roomCode)
+        .then(() => {
+          // Sala limpa na nuvem
+        });
+    }
   }
 }
 

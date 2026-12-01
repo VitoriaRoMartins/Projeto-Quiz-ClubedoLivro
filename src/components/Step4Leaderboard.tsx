@@ -39,7 +39,7 @@ export const Step4Leaderboard: React.FC<Step4LeaderboardProps> = ({
     return () => clearTimeout(timer);
   }, [questionIndex]);
 
-  const topPlayers = players.slice(0, 8);
+  const topPlayers = players.slice(0, 15);
   const isLastQuestion = questionIndex + 1 >= totalQuestions;
 
   return (

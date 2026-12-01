@@ -116,11 +116,6 @@ export const HostModal: React.FC<HostModalProps> = ({
                     <span className="font-bold text-white/60 w-6">{p.currentRank}º</span>
                     <AvatarPreview config={p.avatar} size={30} showBadge={false} />
                     <span className="font-semibold text-white">{p.name}</span>
-                    {p.isBot && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-white/60">
-                        Bot
-                      </span>
-                    )}
                   </div>
                   <div className="font-bold text-amber-400">
                     {p.score} pts ({p.correctCount} acertos)
@@ -135,13 +130,27 @@ export const HostModal: React.FC<HostModalProps> = ({
             onSubmit={handleSaveSupabase}
             className="bg-black/40 border border-white/10 rounded-2xl p-4 space-y-3"
           >
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-400">
-              <Database className="w-4 h-4" />
-              Sincronização Nuvem Multi-Dispositivos (Opcional - Supabase Realtime)
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-400">
+                <Database className="w-4 h-4" />
+                Sincronização Nuvem Multi-Celulares (Supabase Realtime)
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                  quizStore.isSupabaseConnected()
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                    : 'bg-zinc-800 text-white/60 border border-white/10'
+                }`}
+              >
+                {quizStore.isSupabaseConnected()
+                  ? '● Conectado na Nuvem'
+                  : '○ Apenas Local'}
+              </span>
             </div>
             <p className="text-xs text-white/65 leading-relaxed">
-              No mesmo navegador ou computador, abas diferentes já sincronizam automaticamente via{' '}
-              <code>BroadcastChannel</code>. Para sincronizar celulares diferentes via internet sem servidor próprio, cole a URL e Anon Key de um projeto gratuito do Supabase:
+              {quizStore.isEnvConfigured()
+                ? 'Conectado automaticamente via variáveis da Vercel! Todos os celulares na mesma sala sincronizam o placar em tempo real.'
+                : 'Para sincronizar todos os celulares automaticamente, adicione VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY na Vercel (ou teste colando abaixo neste dispositivo):'}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input

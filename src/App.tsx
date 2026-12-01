@@ -28,7 +28,6 @@ export function App() {
   const [playerName, setPlayerName] = useState<string>('');
   const [avatar, setAvatar] = useState<AvatarConfig>(DEFAULT_AVATAR);
   const [roomCode, setRoomCode] = useState<string>('CLUBE2026');
-  const [includeBots, setIncludeBots] = useState<boolean>(true);
 
   const [questionIndex, setQuestionIndex] = useState<number>(0);
   const [score, setScore] = useState<number>(0);
@@ -57,7 +56,6 @@ export function App() {
 
   // Sincroniza a sala e escuta atualizações em tempo real
   useEffect(() => {
-    quizStore.includeBots = includeBots;
     quizStore.setRoomCode(roomCode);
     setPlayers(quizStore.getPlayers());
 
@@ -65,7 +63,7 @@ export function App() {
       setPlayers(quizStore.getPlayers());
     });
     return unsubscribe;
-  }, [roomCode, includeBots]);
+  }, [roomCode]);
 
   const handleSelectPreset = (presetKey: string) => {
     const selected = PRESET_CONFIGS[presetKey];
@@ -118,9 +116,6 @@ export function App() {
     setTotalCorrectTime(newTotalTime);
     setLastResult(result);
 
-    // Simula respostas dos bots da sala nesta pergunta (se ativados)
-    quizStore.simulateBotsForRound(questionIndex, config.rules.timePerQuestionSeconds);
-
     // Salva e transmite em tempo real a pontuação do jogador
     const currentList = quizStore.getPlayers();
     const existingMe = currentList.find((p) => p.id === playerId);
@@ -139,6 +134,7 @@ export function App() {
     });
 
     setPlayers(quizStore.getPlayers());
+    quizStore.syncFromCloud();
     setStep('LEADERBOARD');
   };
 
@@ -151,6 +147,7 @@ export function App() {
       setQuestionIndex((prev) => prev + 1);
       setStep('QUESTION');
     } else {
+      quizStore.syncFromCloud();
       setStep('PODIUM');
     }
   };
@@ -224,8 +221,14 @@ export function App() {
             className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white flex items-center gap-1.5 transition-all"
             title="Painel do Apresentador e Sala Ao Vivo"
           >
-            <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden sm:inline">Sala Ao Vivo</span>
+            <Wifi
+              className={`w-3.5 h-3.5 ${
+                quizStore.isSupabaseConnected() ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            />
+            <span className="hidden sm:inline">
+              {quizStore.isSupabaseConnected() ? 'Ao Vivo (Nuvem)' : 'Sala Ao Vivo'}
+            </span>
             <Settings className="w-3.5 h-3.5 sm:hidden" />
           </button>
 
@@ -257,8 +260,6 @@ export function App() {
             setPlayerName={setPlayerName}
             roomCode={roomCode}
             setRoomCode={setRoomCode}
-            includeBots={includeBots}
-            setIncludeBots={setIncludeBots}
             onSelectPreset={handleSelectPreset}
             onUploadCustomJson={(customCfg) => setConfig(customCfg)}
             onNext={() => setStep('AVATAR')}
