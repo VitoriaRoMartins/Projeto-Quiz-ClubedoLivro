@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Volume2, VolumeX, Settings, BookOpen, Wifi } from 'lucide-react';
+import { Volume2, VolumeX, ShieldCheck, BookOpen, Wifi } from 'lucide-react';
 import { PRESET_CONFIGS, QuizConfig } from './config/presets';
 import { AvatarConfig, DEFAULT_AVATAR, AvatarPreview } from './components/AvatarSystem';
 import { Step1Login } from './components/Step1Login';
@@ -7,15 +7,23 @@ import { Step2Avatar } from './components/Step2Avatar';
 import { Step3Question } from './components/Step3Question';
 import { Step4Leaderboard } from './components/Step4Leaderboard';
 import { Step5Podium } from './components/Step5Podium';
-import { HostModal } from './components/HostModal';
+import { PresenterScreen } from './components/PresenterScreen';
 import { quizStore, PlayerRecord } from './utils/realtimeStore';
 import { sound } from './utils/sound';
 
-type GameStep = 'LOGIN' | 'AVATAR' | 'QUESTION' | 'LEADERBOARD' | 'PODIUM';
+type GameStep = 'LOGIN' | 'AVATAR' | 'QUESTION' | 'LEADERBOARD' | 'PODIUM' | 'PRESENTER';
 
 export function App() {
   const [config, setConfig] = useState<QuizConfig>(PRESET_CONFIGS['voce-nao-deveria-estar-aqui']);
-  const [step, setStep] = useState<GameStep>('LOGIN');
+  const [step, setStep] = useState<GameStep>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('apresentador') || window.location.hash === '#apresentador') {
+        return 'PRESENTER';
+      }
+    }
+    return 'LOGIN';
+  });
 
   const [playerId] = useState<string>(() => {
     const saved = sessionStorage.getItem('clube_player_id');
@@ -41,7 +49,7 @@ export function App() {
 
   const [players, setPlayers] = useState<PlayerRecord[]>(() => quizStore.getPlayers());
   const [isMuted, setIsMuted] = useState<boolean>(sound.isMuted);
-  const [isHostModalOpen, setIsHostModalOpen] = useState<boolean>(false);
+  const [previousStep, setPreviousStep] = useState<Exclude<GameStep, 'PRESENTER'>>('LOGIN');
 
   // Aplica o Theming Dinâmico nas variáveis CSS toda vez que o quiz-config.json muda
   useEffect(() => {
@@ -204,9 +212,9 @@ export function App() {
           </div>
         </div>
 
-        {/* Controles Superiores: Perfil, Sala Ao Vivo e Som */}
+        {/* Controles Superiores: Perfil, Apresentador e Som */}
         <div className="flex items-center gap-2 shrink-0">
-          {step !== 'LOGIN' && playerName && (
+          {step !== 'LOGIN' && step !== 'PRESENTER' && playerName && (
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-white/5 border border-white/10 mr-1">
               <AvatarPreview config={avatar} size={28} showBadge={false} />
               <span className="text-xs font-bold text-white max-w-[110px] truncate">
@@ -217,19 +225,31 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => setIsHostModalOpen(true)}
-            className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white flex items-center gap-1.5 transition-all"
-            title="Painel do Apresentador e Sala Ao Vivo"
+            onClick={() => {
+              sound.playClick();
+              if (step === 'PRESENTER') {
+                setStep(previousStep);
+              } else {
+                setPreviousStep(step);
+                setStep('PRESENTER');
+              }
+            }}
+            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all ${
+              step === 'PRESENTER'
+                ? 'bg-white text-zinc-950 border-white shadow-md'
+                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
+            }`}
+            title="Acessar Tela do Apresentador (Login)"
           >
             <Wifi
               className={`w-3.5 h-3.5 ${
                 quizStore.isSupabaseConnected() ? 'text-emerald-400' : 'text-amber-400'
               }`}
             />
+            <ShieldCheck className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">
-              {quizStore.isSupabaseConnected() ? 'Ao Vivo (Nuvem)' : 'Sala Ao Vivo'}
+              {step === 'PRESENTER' ? 'Voltar ao Quiz' : 'Apresentador'}
             </span>
-            <Settings className="w-3.5 h-3.5 sm:hidden" />
           </button>
 
           <button
@@ -309,6 +329,16 @@ export function App() {
             onRestart={handleRestart}
           />
         )}
+
+        {step === 'PRESENTER' && (
+          <PresenterScreen
+            config={config}
+            players={players}
+            roomCode={roomCode}
+            setRoomCode={setRoomCode}
+            onExit={() => setStep(previousStep)}
+          />
+        )}
       </main>
 
       {/* Rodapé */}
@@ -316,15 +346,6 @@ export function App() {
         Clube do Livro do Mês • Sistema Gamificado 100% Modular via{' '}
         <code className="text-white/70">quiz-config.json</code>
       </footer>
-
-      {/* Modal do Apresentador / Configuração Multiplayer */}
-      <HostModal
-        isOpen={isHostModalOpen}
-        onClose={() => setIsHostModalOpen(false)}
-        config={config}
-        players={players}
-        roomCode={roomCode}
-      />
     </div>
   );
 }
